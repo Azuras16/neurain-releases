@@ -68,3 +68,37 @@ jobs:
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.os == 'macos-latest' && '--target universal-apple-darwin' || '' }}
+
+      # Assets aux noms stables (le site pointe dessus). Les noms produits par
+      # tauri-action incluent la version (Neurain_0.4.0_...), ce qui casserait
+      # les liens "releases/latest/download/..." à chaque release. On ajoute donc
+      # des copies à nom fixe, repérées par glob pour survivre aux bumps de version.
+      - name: Asset stable (macOS)
+        if: matrix.os == 'macos-latest'
+        env:
+          GITHUB_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          set -e
+          f=$(ls src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg | head -1)
+          cp "$f" Neurain-macOS.dmg
+          gh release upload "${{ github.ref_name }}" Neurain-macOS.dmg --repo Azuras16/neurain-releases --clobber
+
+      - name: Asset stable (Windows)
+        if: matrix.os == 'windows-latest'
+        env:
+          GITHUB_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          $f = Get-ChildItem 'src-tauri\target\release\bundle\nsis\*-setup.exe' | Select-Object -First 1
+          Copy-Item $f.FullName 'Neurain-Windows-x64-setup.exe'
+          gh release upload "${{ github.ref_name }}" 'Neurain-Windows-x64-setup.exe' --repo Azuras16/neurain-releases --clobber
+
+      - name: Asset stable (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        env:
+          GITHUB_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          set -e
+          cp "$(ls src-tauri/target/release/bundle/appimage/*.AppImage | head -1)" Neurain-Linux-x86_64.AppImage
+          cp "$(ls src-tauri/target/release/bundle/deb/*.deb | head -1)" Neurain-Linux-amd64.deb
+          cp "$(ls src-tauri/target/release/bundle/rpm/*.rpm | head -1)" Neurain-Linux-x86_64.rpm
+          gh release upload "${{ github.ref_name }}" Neurain-Linux-x86_64.AppImage Neurain-Linux-amd64.deb Neurain-Linux-x86_64.rpm --repo Azuras16/neurain-releases --clobber
