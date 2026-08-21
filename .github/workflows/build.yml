@@ -1,0 +1,70 @@
+name: Build et publier Neurain
+
+# Ce workflow tourne ICI (neurain-releases, public) pour profiter des minutes
+# GitHub Actions illimitées des dépôts publics. Il récupère le code source du
+# dépôt privé Neurain via RELEASES_TOKEN, build les trois OS, et publie les
+# installateurs en release sur ce dépôt.
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout du code source (Neurain privé)
+        uses: actions/checkout@v4
+        with:
+          repository: Azuras16/Neurain
+          token: ${{ secrets.RELEASES_TOKEN }}
+          ref: ${{ github.ref_name }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      # Binaire universel macOS (Intel + Apple Silicon).
+      - name: Cible Intel (macOS)
+        if: matrix.os == 'macos-latest'
+        run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+
+      - name: Install WiX (Windows)
+        if: matrix.os == 'windows-latest'
+        run: choco install wixtoolset -y
+
+      - name: Install Linux dependencies
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libdbus-1-dev
+
+      - name: Install frontend dependencies
+        run: npm install
+
+      # Publication sur CE dépôt (neurain-releases). Le titre reprend le numéro
+      # du tag. tauri-action lit le token via l'env GITHUB_TOKEN (obligatoire).
+      - name: Build et publication
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: "Neurain ${{ github.ref_name }}"
+          releaseBody: "Nouvelle version de Neurain."
+          releaseDraft: false
+          prerelease: false
+          args: ${{ matrix.os == 'macos-latest' && '--target universal-apple-darwin' || '' }}
