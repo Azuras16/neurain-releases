@@ -102,3 +102,40 @@ jobs:
           cp "$(ls src-tauri/target/release/bundle/deb/*.deb | head -1)" Neurain-Linux-amd64.deb
           cp "$(ls src-tauri/target/release/bundle/rpm/*.rpm | head -1)" Neurain-Linux-x86_64.rpm
           gh release upload "${{ github.ref_name }}" Neurain-Linux-x86_64.AppImage Neurain-Linux-amd64.deb Neurain-Linux-x86_64.rpm --repo Azuras16/neurain-releases --clobber
+
+  # Après publication : UNE seule version visible — la dernière.
+  # 1. Supprime les releases et tags publics précédents.
+  # 2. Supprime les anciens tags du dépôt privé (source).
+  # 3. Dans la nouvelle release, ne garde que les 5 assets à nom stable
+  #    (ceux vers lesquels le site pointe via releases/latest/download/...).
+  # `needs: publish` garantit que le nettoyage ne se fait que si les trois
+  # plateformes ont publié — en cas d'échec, l'ancienne version reste en place.
+  cleanup:
+    needs: publish
+    runs-on: ubuntu-latest
+    steps:
+      - name: Une seule version (nettoyage)
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          set -e
+          TAG="${{ github.ref_name }}"
+
+          for t in $(gh release list --repo Azuras16/neurain-releases --json tagName --jq '.[].tagName'); do
+            if [ "$t" != "$TAG" ]; then
+              gh release delete "$t" --repo Azuras16/neurain-releases --yes --cleanup-tag
+            fi
+          done
+
+          for t in $(gh api repos/Azuras16/Neurain/tags --jq '.[].name'); do
+            if [ "$t" != "$TAG" ]; then
+              gh api -X DELETE "repos/Azuras16/Neurain/git/refs/tags/$t"
+            fi
+          done
+
+          for a in $(gh release view "$TAG" --repo Azuras16/neurain-releases --json assets --jq '.[].name'); do
+            case "$a" in
+              Neurain-macOS.dmg|Neurain-Windows-x64-setup.exe|Neurain-Linux-x86_64.AppImage|Neurain-Linux-amd64.deb|Neurain-Linux-x86_64.rpm) ;;
+              *) gh release delete-asset "$TAG" "$a" --repo Azuras16/neurain-releases --yes ;;
+            esac
+          done
