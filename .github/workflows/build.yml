@@ -118,24 +118,30 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
         run: |
-          set -e
+          set -euo pipefail
           TAG="${{ github.ref_name }}"
+          PUB=Azuras16/neurain-releases
+          PRIV=Azuras16/Neurain
 
-          for t in $(gh release list --repo Azuras16/neurain-releases --json tagName --jq '.[].tagName'); do
+          # 1. Releases et tags publics précédents → supprimés.
+          for t in $(gh api "repos/$PUB/releases" --jq '.[].tag_name'); do
             if [ "$t" != "$TAG" ]; then
-              gh release delete "$t" --repo Azuras16/neurain-releases --yes --cleanup-tag
+              rid=$(gh api "repos/$PUB/releases/tags/$t" --jq '.id' 2>/dev/null || true)
+              [ -n "$rid" ] && gh api -X DELETE "repos/$PUB/releases/$rid" >/dev/null || true
+              gh api -X DELETE "repos/$PUB/git/refs/tags/$t" >/dev/null 2>&1 || true
             fi
           done
 
-          for t in $(gh api repos/Azuras16/Neurain/tags --jq '.[].name'); do
+          # 2. Anciens tags du dépôt privé (source) → supprimés.
+          for t in $(gh api "repos/$PRIV/tags" --jq '.[].name'); do
             if [ "$t" != "$TAG" ]; then
-              gh api -X DELETE "repos/Azuras16/Neurain/git/refs/tags/$t"
+              gh api -X DELETE "repos/$PRIV/git/refs/tags/$t" >/dev/null 2>&1 || true
             fi
           done
 
-          for a in $(gh release view "$TAG" --repo Azuras16/neurain-releases --json assets --jq '.[].name'); do
-            case "$a" in
-              Neurain-macOS.dmg|Neurain-Windows-x64-setup.exe|Neurain-Linux-x86_64.AppImage|Neurain-Linux-amd64.deb|Neurain-Linux-x86_64.rpm) ;;
-              *) gh release delete-asset "$TAG" "$a" --repo Azuras16/neurain-releases --yes ;;
-            esac
+          # 3. Nouvelle release : ne garder que les 5 assets à nom stable
+          #    (le site pointe dessus via releases/latest/download/...).
+          rid=$(gh api "repos/$PUB/releases/tags/$TAG" --jq '.id')
+          for a in $(gh api "repos/$PUB/releases/$rid/assets" --jq '.[] | select(.name != "Neurain-macOS.dmg" and .name != "Neurain-Windows-x64-setup.exe" and .name != "Neurain-Linux-x86_64.AppImage" and .name != "Neurain-Linux-amd64.deb" and .name != "Neurain-Linux-x86_64.rpm") | .id'); do
+            gh api -X DELETE "repos/$PUB/releases/assets/$a" >/dev/null
           done
